@@ -41,6 +41,15 @@ export default function PeriodCollectiveReport({
     s + inv.payments.filter(p => isPaymentInRange(p.date)).reduce((ps, p) => ps + p.amount, 0), 0);
   const totalOutstanding = totalBilled - totalCollected;
 
+  // Breakdown by payment method (in-range payments only)
+  const collectedByMethod: Record<string, number> = {};
+  invoices.forEach(inv => {
+    inv.payments.filter(p => isPaymentInRange(p.date)).forEach(p => {
+      collectedByMethod[p.method] = (collectedByMethod[p.method] ?? 0) + p.amount;
+    });
+  });
+  const methodEntries = Object.entries(collectedByMethod).sort((a, b) => b[1] - a[1]);
+
   return (
     <div className="space-y-4">
       {showToolbar && (
@@ -49,7 +58,7 @@ export default function PeriodCollectiveReport({
             size="sm"
             variant="primary"
             leftIcon={<FileSpreadsheet size={14} />}
-            onClick={() => exportPeriodInvoicesToExcel(invoices, dateFrom, dateTo)}
+            onClick={() => exportPeriodInvoicesToExcel(invoices, dateFrom, dateTo, collectedByMethod)}
             disabled={invoices.length === 0}
           >
             Download Excel
@@ -86,6 +95,20 @@ export default function PeriodCollectiveReport({
           <div className="bg-white px-5 py-4 text-center">
             <p className="text-xs text-slate-500 uppercase tracking-wide">Total Collected</p>
             <p className="text-lg font-bold text-emerald-600 mt-1">{formatKWD(totalCollected)}</p>
+            {methodEntries.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-1 mt-2">
+                {methodEntries.map(([method, amount]) => (
+                  <span
+                    key={method}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    title={`${method}: ${formatKWD(amount)}`}
+                  >
+                    <span className="font-semibold">{method}:</span>
+                    <span>{formatKWD(amount)}</span>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="bg-white px-5 py-4 text-center">
             <p className="text-xs text-slate-500 uppercase tracking-wide">Outstanding</p>

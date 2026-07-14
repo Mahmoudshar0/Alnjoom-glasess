@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
@@ -177,12 +177,11 @@ export default function InvoicesPage() {
     });
   };
 
-  const selectedTotal = useMemo(() => {
-    if (!customerOrders) return 0;
-    return customerOrders
-      .filter(o => selectedOrderIds.has(o.id))
-      .reduce((sum, o) => sum + orderTotal(o), 0);
-  }, [customerOrders, selectedOrderIds]);
+  const selectedTotal = !customerOrders
+    ? 0
+    : customerOrders
+        .filter(o => selectedOrderIds.has(o.id))
+        .reduce((sum, o) => sum + orderTotal(o), 0);
 
   const onCreateSubmit = (data: any) => {
     if (!selectedCustomerId) { setCreateError('Please select a customer.'); return; }
@@ -206,8 +205,7 @@ export default function InvoicesPage() {
     });
   };
 
-  if (isLoading) return <PageLoader />;
-
+  // ── All derived state (no hooks, must be before return) ──
   const filteredInvoices = (invoices ?? []).filter(inv => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
@@ -217,17 +215,11 @@ export default function InvoicesPage() {
     );
   });
 
-  const totalOutstanding = filteredInvoices.reduce((s, i) => s + (i.totalAmount - i.paidAmount), 0);
-
   // For employees: compute today-only, self-only stats
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const todayMyInvoices = !isAdmin
-    ? (invoices ?? []).filter(inv => {
-        const isToday = new Date(inv.createdAt) >= todayStart;
-        const isMine  = inv.createdBy?.id === user?.id;
-        return isToday && isMine;
-      })
+    ? (invoices ?? []).filter(inv => new Date(inv.createdAt) >= todayStart)
     : [];
 
   const summaryInvoices = isAdmin ? filteredInvoices : todayMyInvoices;
@@ -263,6 +255,30 @@ export default function InvoicesPage() {
   const summaryCollected   = (isAdmin && periodActive) ? periodCollected   : summaryInvoices.reduce((s, i) => s + i.paidAmount, 0);
   const summaryOutstanding = (isAdmin && periodActive) ? periodOutstanding : summaryInvoices.reduce((s, i) => s + (i.totalAmount - i.paidAmount), 0);
 
+  // Breakdown by payment method for period (admin + period) and today (employee)
+  const periodCollectedByMethod: Record<string, number> = {};
+  if (isAdmin && periodActive) {
+    filteredInvoices.forEach(inv => {
+      inv.payments.filter(p => isPaymentInRange(p.date)).forEach(p => {
+        periodCollectedByMethod[p.method] = (periodCollectedByMethod[p.method] ?? 0) + p.amount;
+      });
+    });
+  }
+
+  const todayCollectedByMethod: Record<string, number> = {};
+  if (!isAdmin) {
+    todayMyInvoices.forEach(inv => {
+      inv.payments
+        .filter(p => new Date(p.date) >= todayStart)
+        .forEach(p => {
+          todayCollectedByMethod[p.method] = (todayCollectedByMethod[p.method] ?? 0) + p.amount;
+        });
+    });
+  }
+
+  // ── Single return — loading handled inline ──
+  if (isLoading) return <PageLoader />;
+
   return (
     <div className="space-y-4">
       {/* Summary */}
@@ -274,16 +290,52 @@ export default function InvoicesPage() {
           <p className="text-xl font-bold text-slate-900 mt-1">{formatKWD(summaryBilled)}</p>
           {isAdmin && periodActive
             ? <p className="text-xs text-slate-400 mt-0.5">Invoices created or paid in period</p>
-            : !isAdmin && <p className="text-xs text-slate-400 mt-0.5">Your sales today</p>}
+            : !isAdmin && <p className="text-xs text-slate-400 mt-0.5">All sales today</p>}
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <p className="text-xs text-slate-500 uppercase tracking-wide">
             {isAdmin ? (periodActive ? 'Period Collected' : 'Total Collected') : "Today's Collected"}
           </p>
           <p className="text-xl font-bold text-emerald-600 mt-1">{formatKWD(summaryCollected)}</p>
-          {isAdmin && periodActive
-            ? <p className="text-xs text-slate-400 mt-0.5">Payments made within this period only</p>
-            : !isAdmin && <p className="text-xs text-slate-400 mt-0.5">Payments received today</p>}
+          {isAdmin && periodActive ? (
+            <>
+              <p className="text-xs text-slate-400 mt-0.5">Payments made within this period only</p>
+              {Object.keys(periodCollectedByMethod).length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {Object.entries(periodCollectedByMethod)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([method, amount]) => (
+                      <span
+                        key={method}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      >
+                        <span className="font-semibold">{method}:</span>
+                        <span>{formatKWD(amount)}</span>
+                      </span>
+                    ))}
+                </div>
+              )}
+            </>
+          ) : !isAdmin && (
+            <>
+              <p className="text-xs text-slate-400 mt-0.5">All payments today</p>
+              {Object.keys(todayCollectedByMethod).length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {Object.entries(todayCollectedByMethod)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([method, amount]) => (
+                      <span
+                        key={method}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      >
+                        <span className="font-semibold">{method}:</span>
+                        <span>{formatKWD(amount)}</span>
+                      </span>
+                    ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <p className="text-xs text-slate-500 uppercase tracking-wide">
