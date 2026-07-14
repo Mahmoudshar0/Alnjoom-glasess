@@ -112,3 +112,139 @@ Changed `{ payments: { none: {} } }` → `{ status: 'UNPAID' as any }` in the ba
 | `backend/src/routes/invoices.ts` | Modified | Filter by payment date (not createdAt); UNPAID always shown; old PAID with no records excluded |
 | `frontend/src/pages/invoices/InvoicesPage.tsx` | Modified | UTC date fix; period-aware summary cards; payment history filtered to in-range only when period active |
 | `frontend/src/pages/invoices/PeriodCollectiveReport.tsx` | Modified | Period-specific totals; per-invoice payment list filtered to in-range; hidden payment note |
+
+---
+---
+
+# Today's Updates — 2026-07-14
+
+> Session work performed on the **OptiVision** Optical Shop Management System.
+
+---
+
+## 1. Invoices Page — Payment Method Breakdown in "Period Collected" Card (Admin)
+
+### Feature
+When an admin selects a date period, the **Period Collected** summary card now shows a breakdown of the collected amount by payment method (Cash, KNET, Credit Card, Bank Transfer) as color-coded emerald pill badges below the total.
+
+### How It Works
+- Iterates all in-range payments across filtered invoices
+- Groups amounts by `payment.method`
+- Renders sorted pill badges (highest first):
+  ```
+  PERIOD COLLECTED
+  KWD 3,450.000
+  Payments made within this period only
+  [Cash: 2,000.000]  [KNET: 1,050.000]  [Credit Card: 400.000]
+  ```
+
+### Files Changed
+- `frontend/src/pages/invoices/InvoicesPage.tsx` — added `periodCollectedByMethod` plain computed object, rendered as pills in the Period Collected card
+
+---
+
+## 2. Period Invoice Report — Payment Method Breakdown in "Total Collected" Card
+
+### Feature
+The `PeriodCollectiveReport` component's **Total Collected** card also shows the same per-method pill breakdown as the main page summary card.
+
+### Files Changed
+- `frontend/src/pages/invoices/PeriodCollectiveReport.tsx` — computes `collectedByMethod` from in-range payments, renders method pills under the Total Collected figure, passes map to Excel export
+
+---
+
+## 3. Excel Export — Payment Method Breakdown + In-Range Payments Only
+
+### Changes to `exportPeriodInvoicesExcel.ts`
+
+#### Summary Sheet
+- **"Collected in Period (KWD)"** column now shows only in-range payment amounts per invoice row (previously used all-time `paidAmount`)
+- Added **"Collected by Method"** section at the bottom of the Summary sheet with one row per payment type and green cell styling
+
+#### Payments Sheet
+- Now lists **only in-range payments** (previously listed all payments regardless of date)
+- Added a **"Total by Method"** footer at the bottom of the Payments sheet grouping in-range payment totals by method
+
+#### New Function Signature
+```typescript
+exportPeriodInvoicesToExcel(
+  invoices: Invoice[],
+  dateFrom: string,
+  dateTo: string,
+  collectedByMethod: Record<string, number>,  // ← new parameter
+): void
+```
+
+### Files Changed
+- `frontend/src/utils/exportPeriodInvoicesExcel.ts` — full rewrite with in-range filtering, method breakdown section, updated column header
+
+---
+
+## 4. Invoices Page — "Today's Collected" Shows Payment Method Breakdown (Employee View)
+
+### Feature
+For employees, the **Today's Collected** summary card now shows a payment method breakdown for all payments made today, matching the same pill design used in the admin period view.
+
+### How It Works
+- Filters today's invoices' payments where `payment.date >= todayStart`
+- Groups by `payment.method`
+- Renders pills sorted by amount descending
+
+### Files Changed
+- `frontend/src/pages/invoices/InvoicesPage.tsx` — added `todayCollectedByMethod` plain computed object, rendered as pills in the Today's Collected card
+
+---
+
+## 5. Invoices Page — Employee Daily View Shows All Shop Sales (Not Self-Only)
+
+### Change
+Previously, the employee's "Today's" summary cards only counted **invoices created by the logged-in employee**. This was changed so all employees see the **entire shop's daily sales** in the top cards.
+
+### Before
+```typescript
+const isMine = inv.createdBy?.id === user?.id;
+return isToday && isMine;  // self-only filter
+```
+
+### After
+```typescript
+return new Date(inv.createdAt) >= todayStart;  // all of today's invoices
+```
+
+Card subtitles updated from "Your sales today" / "Payments received today" → **"All sales today"** / **"All payments today"**.
+
+### Files Changed
+- `frontend/src/pages/invoices/InvoicesPage.tsx` — removed `isMine` condition from `todayMyInvoices` filter; updated subtitle strings
+
+---
+
+## 6. Bug Fix — Rules of Hooks Violation in InvoicesPage
+
+### Problem
+Adding `useMemo` hooks for the method breakdown computations caused a React Rules of Hooks violation. The issue manifested as:
+```
+111. undefined  →  useMemo
+```
+In the hooks comparison table — meaning the hook count changed between renders (previously 110 hooks, now 111).
+
+### Root Cause
+- Two `useMemo` calls were placed after (or near) an early return `if (isLoading) return <PageLoader />`
+- React HMR preserved the old 110-hook snapshot; the new code introduced hook 111 at a position that React couldn't reconcile
+
+### Fix
+1. **Converted both `useMemo` calls to plain computed values** — `selectedTotal` and `periodCollectedByMethod` / `todayCollectedByMethod` are straightforward computations that don't need memoization
+2. **Moved the early return** (`if (isLoading) return <PageLoader />`) to **after all derived computations**, ensuring the hook count (from `useState`, `useQuery`, `useMutation`, `useForm`) is always identical on every render regardless of loading state
+3. **Removed `useMemo` from imports** since it's no longer used
+
+### Files Changed
+- `frontend/src/pages/invoices/InvoicesPage.tsx` — removed `useMemo` imports and calls; restructured component so all derivations happen before the early return
+
+---
+
+## Summary of Files Changed *(2026-07-14)*
+
+| File | Change Type | Description |
+|------|-------------|-------------|
+| `frontend/src/pages/invoices/InvoicesPage.tsx` | Modified | Method breakdown pills (period + today); all-shop daily view; hooks bug fix; early return restructure |
+| `frontend/src/pages/invoices/PeriodCollectiveReport.tsx` | Modified | Method breakdown pills in Total Collected card; passes method map to Excel export |
+| `frontend/src/utils/exportPeriodInvoicesExcel.ts` | Modified | In-range payments filter; "Collected by Method" section in Summary; method totals footer in Payments sheet |
