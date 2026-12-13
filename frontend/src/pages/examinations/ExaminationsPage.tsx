@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,7 +11,7 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import { Input, Textarea } from '../../components/ui/Input';
 import SearchableSelect from '../../components/ui/SearchableSelect';
-import { PageLoader } from '../../components/ui/LoadingSpinner';
+import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import { formatDate, signedFloat, formatAxis } from '../../utils/format';
 
 const examSchema = z.object({
@@ -45,14 +45,20 @@ function parseIntOrNull(s?: string) {
 export default function ExaminationsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<ExaminationWithCustomer | null>(null);
   const [apiError, setApiError] = useState('');
   const [customerSelectValue, setCustomerSelectValue] = useState('');
 
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
   const { data: exams, isLoading } = useQuery({
-    queryKey: ['examinations', search],
-    queryFn: () => getAllExaminations(search || undefined),
+    queryKey: ['examinations', debouncedSearch],
+    queryFn: () => getAllExaminations(debouncedSearch || undefined),
   });
 
   const { data: customers } = useQuery({
@@ -146,8 +152,6 @@ export default function ExaminationsPage() {
 
   const isSaving = createMut.isPending || updateMut.isPending;
 
-  if (isLoading) return <PageLoader />;
-
   return (
     <div className="space-y-4">
       {/* Toolbar */}
@@ -188,7 +192,11 @@ export default function ExaminationsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {exams?.length === 0 ? (
+            {isLoading ? (
+              <tr>
+                <td colSpan={10}><LoadingSpinner /></td>
+              </tr>
+            ) : exams?.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">
                   No examinations found. Create one with the button above.
