@@ -15,7 +15,7 @@ import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import { Input, Select, Textarea } from '../../components/ui/Input';
 import { ItemTypeBadge } from '../../components/ui/Badge';
-import { PageLoader } from '../../components/ui/LoadingSpinner';
+import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import { formatKWD, formatDate } from '../../utils/format';
 
 const tabs: { key: ItemType | 'ALL'; label: string }[] = [
@@ -29,6 +29,7 @@ export default function InventoryPage() {
   const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState<ItemType | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [selectedType, setSelectedType] = useState<ItemType>('FRAME');
@@ -39,9 +40,14 @@ export default function InventoryPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timeout);
+  }, [search]);
+
   const { data: items, isLoading } = useQuery({
-    queryKey: ['inventory', activeTab, search],
-    queryFn: () => getInventory(activeTab !== 'ALL' ? activeTab : undefined, search || undefined),
+    queryKey: ['inventory', activeTab, debouncedSearch],
+    queryFn: () => getInventory(activeTab !== 'ALL' ? activeTab : undefined, debouncedSearch || undefined),
   });
 
   const {
@@ -184,8 +190,6 @@ export default function InventoryPage() {
 
   const saveDisabled = isSubmitting || !!skuError || skuChecking;
 
-  if (isLoading) return <PageLoader />;
-
   return (
     <div className="space-y-4">
       {/* Tabs + Toolbar */}
@@ -235,7 +239,11 @@ export default function InventoryPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {items?.length === 0 ? (
+            {isLoading ? (
+              <tr>
+                <td colSpan={6}><LoadingSpinner /></td>
+              </tr>
+            ) : items?.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">
                   No items found
